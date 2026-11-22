@@ -24,13 +24,16 @@ import com.service.DeviceSignatureService;
 import com.service.DistributorService;
 import com.service.RecordService;
 import com.service.VerifyService;
+import com.telemetry.TransportTelemetryPoint;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.dto.user.distributor.ReturnReceiptRequest;
 import com.enums.Role;
 
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +49,7 @@ public class DistributorServiceImpl implements DistributorService {
     private final ObjectMapper objectMapper;
     private final VehicleRepository vehicleRepository;
     private final DeviceSignatureService deviceSignatureService;
+    private final ApplicationEventPublisher events;
     private ProductCategoryResponse productCategory;
     private final DemoVehicleRunRegistry demoVehicleRunRegistry;
     private final BatchReturnCaseRepository returnCases;
@@ -273,6 +277,10 @@ public class DistributorServiceImpl implements DistributorService {
                             batch,
                             recordRequest
                     );
+
+            events.publishEvent(new TransportTelemetryPoint(
+                    batchId, vehicle.getId(), request.getSequence(),
+                    savedRecord.getRecordKey(), Instant.now()));
 
             return RecordItemResponse.builder()
                     .recordId(savedRecord.getId())

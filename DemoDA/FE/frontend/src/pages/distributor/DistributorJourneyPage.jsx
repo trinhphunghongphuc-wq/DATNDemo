@@ -18,11 +18,12 @@ import {
 } from "../../api/distributorApi";
 import axiosClient from "../../api/axiosClient";
 import Pagination from "../../components/common/Pagination";
+import FirestoreTelemetryPanel from "./FirestoreTelemetryPanel";
 import useReadBatchNotifications from "../../hooks/useReadBatchNotifications";
 
 const mapTilerKey = import.meta.env.VITE_MAPTILER_KEY;
 
-function PlaceInput({ label, placeholder, selected, onSelect }) {
+function PlaceInput({ label, placeholder, selected, onSelect, vietnamOnly = true }) {
   const [query, setQuery] = useState("");
   const [suggestions, setSuggestions] = useState([]);
   const [searching, setSearching] = useState(false);
@@ -42,10 +43,10 @@ function PlaceInput({ label, placeholder, selected, onSelect }) {
         const params = new URLSearchParams({
           key: mapTilerKey,
           language: "vi",
-          country: "vn",
           limit: "5",
           autocomplete: "true",
         });
+        if (vietnamOnly) params.set("country", "vn");
         const response = await fetch(
           `https://api.maptiler.com/geocoding/${encodeURIComponent(query.trim())}.json?${params}`,
           { signal: controller.signal }
@@ -73,7 +74,7 @@ function PlaceInput({ label, placeholder, selected, onSelect }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query, selected]);
+  }, [query, selected, vietnamOnly]);
 
   function handleChange(event) {
     setQuery(event.target.value);
@@ -225,6 +226,8 @@ export default function DistributorJourneyPage() {
   const [journey, setJourney] = useState(null);
   const [origin, setOrigin] = useState(null);
   const [destination, setDestination] = useState(null);
+  const [routeMode, setRouteMode] = useState("DOMESTIC");
+  const [waypoint, setWaypoint] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savingWarehouse, setSavingWarehouse] = useState(false);
@@ -232,7 +235,6 @@ export default function DistributorJourneyPage() {
   const [receivingBatch, setReceivingBatch] = useState(false);
   const [vehicles, setVehicles] = useState([]);
   const [vehicleId, setVehicleId] = useState("");
-  const [demoCount, setDemoCount] = useState(8);
 
   const [demoTemperature, setDemoTemperature] = useState("");
   const [demoHumidity, setDemoHumidity] = useState("");
@@ -317,9 +319,6 @@ export default function DistributorJourneyPage() {
           // Phiên BE là nguồn sự thật khi quay lại trang.
           setDemoRun(runResponse.data);
           setDemoStatusLoaded(true);
-          if (Number(runResponse.data?.totalPoints) > 0) {
-            setDemoCount(Number(runResponse.data.totalPoints));
-          }
           setVehicleId((current) => String(
             runResponse.data?.vehicleId ??
             (current || vehiclesResponse.data?.find((vehicle) => !vehicle.demoBusy)?.id ||
@@ -357,9 +356,6 @@ export default function DistributorJourneyPage() {
         setDemoStatusLoaded(true);
         if (!hydrated) {
           hydrated = true;
-          if (Number(run.totalPoints) > 0) {
-            setDemoCount(Number(run.totalPoints));
-          }
           if (run.vehicleId != null) setVehicleId(String(run.vehicleId));
         }
 
@@ -637,7 +633,6 @@ export default function DistributorJourneyPage() {
 
   async function handleStartDemo() {
     if (demoRunning || demoStarting || demoCompleted) return;
-    const count = Number(demoCount);
     const temperature = Number(demoTemperature);
     const humidity = Number(demoHumidity);
 
@@ -646,13 +641,11 @@ export default function DistributorJourneyPage() {
       return;
     }
     if (
-      !Number.isInteger(count) || count < 2 || count > 100 ||
-      count > routePositions.length ||
       demoTemperature.trim() === "" || demoHumidity.trim() === "" ||
       !Number.isFinite(temperature) || !Number.isFinite(humidity) ||
       humidity < 0 || humidity > 100
     ) {
-      setError("Kiểm tra số điểm, nhiệt độ và độ ẩm demo.");
+      setError("Kiểm tra nhiệt độ và độ ẩm demo.");
       return;
     }
 
@@ -662,13 +655,12 @@ export default function DistributorJourneyPage() {
     try {
       const { data } = await axiosClient.post(
         `/distributor/batches/${batchId}/demo-run`,
-        { vehicleId: Number(vehicleId), pointCount: count, temperature, humidity }
+        { vehicleId: Number(vehicleId), temperature, humidity }
       );
       setDemoRun(data);
       setDemoStatusLoaded(true);
-      if (Number(data.totalPoints) > 0) setDemoCount(Number(data.totalPoints));
       setVehicleId(String(data.vehicleId));
-      setNotice("BE đã nhận phiên demo và sẽ gửi một điểm mỗi 15 giây.");
+      setNotice(`Phiên demo có ${data.totalPoints} điểm. Các bản tin được gửi cách nhau khoảng 15 giây.`);
       const { data: updatedVehicles } = await axiosClient.get("/distributor/vehicles");
       setVehicles(updatedVehicles ?? []);
     } catch (err) {
@@ -721,10 +713,13 @@ export default function DistributorJourneyPage() {
         originLon: origin.lon,
         destinationLat: destination.lat,
         destinationLon: destination.lon,
+        mode: routeMode,
+        waypoint: routeMode === "DOMESTIC" ? waypoint : null,
       });
       setJourney(response.data);
       setOrigin(null);
       setDestination(null);
+      setWaypoint(null);
     } catch (err) {
       setError(err.response?.data?.message ?? "Không lập được tuyến đường.");
     } finally {
@@ -849,15 +844,42 @@ export default function DistributorJourneyPage() {
       {notice && <p className="rounded-lg border border-green-500/30 bg-green-500/10 p-3 text-green-300">{notice}</p>}
       {canPlanRoute && (
         <div className="rounded-xl border border-slate-800 bg-[#111827] p-4">
+          <label className="mb-3 block text-sm text-slate-300">
+            Loại tuyến
+            <select
+              value={routeMode}
+              disabled={saving}
+              onChange={(event) => {
+                setRouteMode(event.target.value);
+                setOrigin(null);
+                setWaypoint(null);
+                setError("");
+              }}
+              className="mt-1 block w-full max-w-xs rounded-lg border border-slate-600 bg-[#0b1020] px-3 py-2 text-slate-100"
+            >
+              <option value="DOMESTIC">Nội địa</option>
+              <option value="IMPORT">Nhập khẩu · nước ngoài → Việt Nam</option>
+            </select>
+          </label>
           <div className="flex flex-col gap-3 md:flex-row">
             <PlaceInput
-              label="Điểm bắt đầu"
+              key={routeMode}
+              label={routeMode === "IMPORT" ? "Điểm xuất phát ở nước ngoài" : "Điểm xuất phát"}
               placeholder="Nhập địa chỉ hoặc tên địa điểm..."
               selected={origin}
               onSelect={setOrigin}
+              vietnamOnly={routeMode === "DOMESTIC"}
             />
+            {routeMode === "DOMESTIC" && (
+              <PlaceInput
+                label="Điểm đi qua (không bắt buộc)"
+                placeholder="Chọn khi cần điều chỉnh tuyến"
+                selected={waypoint}
+                onSelect={setWaypoint}
+              />
+            )}
             <PlaceInput
-              label="Điểm đến"
+              label="Điểm đến tại Việt Nam"
               placeholder="Nhập địa chỉ hoặc tên địa điểm..."
               selected={destination}
               onSelect={setDestination}
@@ -880,10 +902,11 @@ export default function DistributorJourneyPage() {
       />
       {canDemo && (
         <div className="space-y-3 rounded-xl border border-slate-800 bg-[#111827] p-4">
-          <h2 className="font-semibold">Demo GPS có chữ ký · 15 giây/điểm</h2>
+          <h2 className="font-semibold">Demo GPS có chữ ký</h2>
           <p className="text-sm text-slate-400">
-            Chế độ demo: BE tạo khóa Ed25519 mô phỏng và gửi từng điểm trên tuyến đã lập.
-            Xe được đánh dấu đang bận cho tới khi phiên hoàn tất hoặc dừng.
+            Chia tuyến thành ít nhất 5 đoạn đều theo quãng đường, mỗi đoạn tối đa 100 km.
+            Ghi nhận điểm xuất phát, các điểm chia tuyến và điểm đến.
+            Bản tin ký Ed25519 được gửi cách nhau khoảng 15 giây trong demo.
           </p>
           <div className="grid gap-3 md:grid-cols-2">
             <label className="text-sm">Xe dùng cho demo
@@ -902,12 +925,6 @@ export default function DistributorJourneyPage() {
                   </option>
                 ))}
               </select>
-            </label>
-            <label className="text-sm">Số điểm (2–{Math.min(100, routePositions.length)})
-              <input type="number" min="2" max={Math.min(100, routePositions.length)}
-                value={demoCount} disabled={!demoStatusLoaded || demoRunning || demoStarting}
-                onChange={(e) => setDemoCount(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-600 bg-[#0b1020] p-2" />
             </label>
             <div className="grid grid-cols-2 gap-3">
               <label className="text-sm">Nhiệt độ (°C)
@@ -947,11 +964,11 @@ export default function DistributorJourneyPage() {
                       : "Bắt đầu demo"}
               </button>
             )}
-            <span className="text-sm text-slate-400">
-              {demoStatusLoaded
-                ? `Đã gửi ${demoRun?.sentPoints ?? 0}/${demoRun?.totalPoints ?? 0} điểm`
-                : "Đang tải tiến độ..."}
-            </span>
+            {demoRun?.totalPoints > 0 && (
+              <span className="text-sm text-slate-400">
+                Đã gửi {demoRun.sentPoints}/{demoRun.totalPoints} điểm
+              </span>
+            )}
           </div>
           {demoRun?.status === "FAILED" && (
             <p className="text-sm text-red-400">
@@ -1030,6 +1047,7 @@ export default function DistributorJourneyPage() {
           </button>
         </form>
       )}
+      <FirestoreTelemetryPanel key={batchId} batchId={batchId} />
       <div className="rounded-xl border border-slate-800 bg-[#111827] p-4">
         <h2 className="font-semibold">Dữ liệu vận chuyển</h2>
         <p className="mt-2 text-sm text-slate-400">

@@ -43,6 +43,13 @@
             <artifactId>postgresql</artifactId>
         </dependency>
 
+        <!-- Cloud Firestore telemetry -->
+        <dependency>
+            <groupId>com.google.cloud</groupId>
+            <artifactId>google-cloud-firestore</artifactId>
+            <version>3.30.4</version>
+        </dependency>
+
         <!-- Lombok (giảm code getter setter) -->
         <dependency>
             <groupId>org.projectlombok</groupId>
@@ -60,6 +67,12 @@
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.locationtech.jts</groupId>
+            <artifactId>jts-core</artifactId>
+            <version>1.20.0</version>
         </dependency>
 
         <!-- Test -->
