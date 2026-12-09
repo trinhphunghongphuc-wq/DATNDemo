@@ -8,7 +8,7 @@ import org.web3j.crypto.Credentials;
 import org.web3j.protocol.Web3j;
 import org.web3j.protocol.core.methods.response.TransactionReceipt;
 import org.web3j.tx.gas.StaticGasProvider;
-
+import org.web3j.tx.RawTransactionManager;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 
@@ -20,6 +20,8 @@ public class EvaluationBlockchainService {
     private final String contractAddress;
     private final BigInteger gasPrice;
     private final BigInteger gasLimit;
+    @Value("${blockchain.chain-id:31337}")
+    private long configuredChainId;
 
     public EvaluationBlockchainService(
             Web3j web3j,
@@ -30,19 +32,23 @@ public class EvaluationBlockchainService {
             BigInteger gasPrice,
             @Value("${blockchain.gas.limit}")
             BigInteger gasLimit
+
     ) {
         this.web3j = web3j;
         this.credentials = credentials;
         this.contractAddress = contractAddress;
         this.gasPrice = gasPrice;
         this.gasLimit = gasLimit;
+
     }
 
     private CertificationBenchmark loadContract() {
         return CertificationBenchmark.load(
                 contractAddress,
                 web3j,
-                credentials,
+                new RawTransactionManager(
+                        web3j, credentials, configuredChainId
+                ),
                 new StaticGasProvider(gasPrice, gasLimit)
         );
     }

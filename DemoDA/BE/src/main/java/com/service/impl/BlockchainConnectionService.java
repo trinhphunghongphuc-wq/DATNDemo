@@ -33,6 +33,9 @@ public class BlockchainConnectionService {
     private final Credentials credentials;
     private final BatchRepository batches;
 
+    @Value("${blockchain.chain-id:31337}")
+    private long configuredChainId;
+
     @Getter
     @Value("${blockchain.contract.address}")
     private String contractAddress;
@@ -51,11 +54,10 @@ public class BlockchainConnectionService {
         return TraceabilityRegistry.load(
                 address,
                 web3j,
-                credentials,
-                new StaticGasProvider(
-                        gasPrice,
-                        gasLimit
-                )
+                new RawTransactionManager(
+                        web3j, credentials, configuredChainId
+                ),
+                new StaticGasProvider(gasPrice, gasLimit)
         );
     }
 
