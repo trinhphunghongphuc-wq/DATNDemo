@@ -1,0 +1,9 @@
+vietnam-osm-49915.wkb.gz contains the Vietnam administrative boundary
+(OpenStreetMap relation 49915), retrieved via Nominatim on 2026-11-22.
+The geometry was converted from GeoJSON to WKB in longitude/latitude order
+and gzip-compressed without simplification.
+
+© OpenStreetMap contributors
+Open Database License (ODbL) 1.0
+https://www.openstreetmap.org/copyright
+https://www.openstreetmap.org/relation/49915

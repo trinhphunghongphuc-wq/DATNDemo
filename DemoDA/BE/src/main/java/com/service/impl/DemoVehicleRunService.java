@@ -55,7 +55,7 @@ public class DemoVehicleRunService {
         final Long distributorId;
         final Vehicle vehicle;
         final KeyPair keyPair;
-        final List<double[]> route;
+        final List<double[]> positions;
         final int total;
         final double temperature;
         final double humidity;
@@ -71,7 +71,7 @@ public class DemoVehicleRunService {
                 Long distributorId,
                 Vehicle vehicle,
                 KeyPair keyPair,
-                List<double[]> route,
+                List<double[]> positions,
                 DemoRunRequest request,
                 long firstSequence
         ) {
@@ -79,8 +79,8 @@ public class DemoVehicleRunService {
             this.distributorId = distributorId;
             this.vehicle = vehicle;
             this.keyPair = keyPair;
-            this.route = route;
-            this.total = request.pointCount();
+            this.positions = positions;
+            this.total = positions.size();
             this.temperature = request.temperature();
             this.humidity = request.humidity();
             this.firstSequence = firstSequence;
@@ -117,10 +117,7 @@ public class DemoVehicleRunService {
             );
         }
 
-        if (request.pointCount() == null
-                || request.pointCount() < 2
-                || request.pointCount() > 100
-                || request.temperature() == null
+        if (request.temperature() == null
                 || !Double.isFinite(request.temperature())
                 || request.humidity() == null
                 || !Double.isFinite(request.humidity())
@@ -129,12 +126,7 @@ public class DemoVehicleRunService {
             throw new IllegalArgumentException("Thông số demo không hợp lệ");
         }
 
-        List<double[]> route = readRoute(batch);
-        if (request.pointCount() > route.size()) {
-            throw new IllegalArgumentException(
-                    "Số điểm demo vượt quá số tọa độ trên tuyến"
-            );
-        }
+        List<double[]> positions = sampleRoute(readRoute(batch), request.pointCount());
 
         registry.reserve(request.vehicleId(), batchId);
 
@@ -166,7 +158,7 @@ public class DemoVehicleRunService {
 
             Run run = new Run(
                     batchId, distributorId, vehicle, keyPair,
-                    route, request, lastSequence + 1
+                    positions, request, lastSequence + 1
             );
             runs.put(batchId, run);
             return run.response();
@@ -230,11 +222,7 @@ public class DemoVehicleRunService {
             }
 
             int index = run.sent;
-            int routeIndex = (int) Math.round(
-                    index * (run.route.size() - 1.0)
-                            / (run.total - 1.0)
-            );
-            double[] position = run.route.get(routeIndex);
+            double[] position = run.positions.get(index);
 
             // Dữ liệu GPS hiện tại dùng thứ tự latitude,longitude.
             String gps = String.format(
@@ -346,5 +334,23 @@ public class DemoVehicleRunService {
                     "Không đọc được tuyến đường", exception
             );
         }
+    }
+
+    private List<double[]> sampleRoute(List<double[]> route, Integer pointCount) {
+        if (pointCount == null) {
+            return DemoGpsRouteSampler.sampleByDistance(route);
+        }
+
+        // Keep explicit counts supported for existing clients.
+        if (pointCount < 2 || pointCount > 100 || pointCount > route.size()) {
+            throw new IllegalArgumentException("Số điểm demo không hợp lệ hoặc vượt quá số tọa độ trên tuyến");
+        }
+
+        List<double[]> positions = new ArrayList<>(pointCount);
+        for (int index = 0; index < pointCount; index++) {
+            int routeIndex = (int) Math.round(index * (route.size() - 1.0) / (pointCount - 1.0));
+            positions.add(route.get(routeIndex));
+        }
+        return positions;
     }
 }

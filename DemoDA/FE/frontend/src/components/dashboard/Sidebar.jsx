@@ -5,6 +5,7 @@ import {
   Database,
   Users,
   BarChart3,
+  ClipboardList,
   Truck,
   Store,
   Package,
@@ -23,6 +24,7 @@ const menusByRole = {
     { label: "Lô hàng & Anchor", to: "/admin/batches", icon: Boxes },
     { label: "Bản ghi", to: "/admin/records", icon: Database },
     { label: "Người dùng", to: "/admin/users", icon: Users },
+    { label: "Nhật ký hoạt động", to: "/admin/audit-logs", icon: ClipboardList },
     { label: "Đánh giá chi phí", to: "/admin/evaluations", icon: BarChart3 },
   ],
 

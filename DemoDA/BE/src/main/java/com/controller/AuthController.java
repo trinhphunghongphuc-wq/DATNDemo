@@ -1,9 +1,11 @@
 package com.controller;
 
+import com.audit.AuditLogFilter;
 import com.dto.auth.AuthResponse;
 import com.dto.auth.LoginRequest;
 import com.dto.auth.RegisterRequest;
 import com.service.AuthService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -28,8 +30,11 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(
-            @RequestBody LoginRequest request
+            @RequestBody LoginRequest request,
+            HttpServletRequest servletRequest
     ) {
-        return ResponseEntity.ok(authService.login(request));
+        AuthResponse response = authService.login(request);
+        AuditLogFilter.noteLogin(servletRequest, response.getUsername(), response.getRole());
+        return ResponseEntity.ok(response);
     }
 }

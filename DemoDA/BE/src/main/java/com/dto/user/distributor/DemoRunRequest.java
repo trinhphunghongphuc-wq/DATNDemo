@@ -8,7 +8,7 @@ import jakarta.validation.constraints.NotNull;
 
 public record DemoRunRequest(
         @NotNull Long vehicleId,
-        @NotNull @Min(2) @Max(100) Integer pointCount,
+        @Min(2) @Max(100) Integer pointCount,
         @NotNull Double temperature,
         @NotNull @DecimalMin("0") @DecimalMax("100") Double humidity
 ) {}
