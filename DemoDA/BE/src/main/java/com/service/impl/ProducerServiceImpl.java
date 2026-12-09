@@ -17,6 +17,7 @@ import com.repository.StageAnchorTransactionRepository;
 import com.repository.UserRepository;
 import com.service.*;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +26,9 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class ProducerServiceImpl implements ProducerService {
+
+    @Value("${app.public-url:http://localhost:5173}")
+    private String publicAppUrl = "http://localhost:5173";
 
     private final BatchRepository batchRepository;
     private final UserRepository userRepository;
@@ -207,7 +211,7 @@ public class ProducerServiceImpl implements ProducerService {
                 .id(batch.getId())
                 .name(batch.getName())
                 .batchCode(batch.getBatchCode())
-                .qrContent("http://localhost:5173/trace/batch/" + batch.getBatchCode())
+                .qrContent(publicAppUrl.replaceAll("/+$", "") + "/trace/batch/" + batch.getBatchCode())
                 .merkleRoot(batch.getMerkleRoot())
                 .chainTxHash(batch.getChainTxHash())
                 .expiryDate(batch.getExpiryDate())

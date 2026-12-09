@@ -1,6 +1,7 @@
 import axios from "axios";
+import { API_ROOT } from "../api/baseUrl";
 
-const API_BASE_URL = "http://localhost:8080/api/auth";
+const API_BASE_URL = `${API_ROOT}/auth`;
 
 export const registerApi = (data) => {
   return axios.post(`${API_BASE_URL}/register`, data);
