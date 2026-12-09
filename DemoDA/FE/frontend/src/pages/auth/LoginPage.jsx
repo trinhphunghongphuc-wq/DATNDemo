@@ -82,7 +82,7 @@ function LoginPage() {
       <header className="fixed top-0 z-50 w-full h-16 px-6 flex items-center justify-between border-b border-slate-800/50 bg-[#101622]/50 backdrop-blur-sm">
         <div className="flex items-center gap-2">
           <span className="text-xl font-bold tracking-tighter text-blue-500">
-            Shapphire
+            ChainTrack
           </span>
         </div>
       </header>
