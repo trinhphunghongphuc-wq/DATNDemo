@@ -27,7 +27,8 @@ public class IpfsServiceImpl implements IpfsService {
     public IpfsServiceImpl(
             RestClient.Builder restClientBuilder,
             ObjectMapper objectMapper,
-            @Value("${ipfs.api.url:http://127.0.0.1:5001}") String ipfsApiUrl
+            @Value("${ipfs.api.url:http://127.0.0.1:5001}") String ipfsApiUrl,
+            @Value("${ipfs.api.token:}") String ipfsApiToken
     ) {
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
@@ -37,11 +38,20 @@ public class IpfsServiceImpl implements IpfsService {
                 new JdkClientHttpRequestFactory(httpClient);
         requestFactory.setReadTimeout(60_000);
 
-        this.restClient = restClientBuilder
+        RestClient.Builder builder = restClientBuilder
                 .requestFactory(requestFactory)
-                .baseUrl(ipfsApiUrl)
-                .defaultHeader("Origin", ipfsApiUrl)
-                .build();
+                .baseUrl(ipfsApiUrl);
+
+        if (ipfsApiToken != null && !ipfsApiToken.isBlank()) {
+            builder.defaultHeader(
+                    "Authorization",
+                    "Bearer " + ipfsApiToken.trim()
+            );
+        } else {
+            builder.defaultHeader("Origin", ipfsApiUrl);
+        }
+
+        this.restClient = builder.build();
         this.objectMapper = objectMapper;
     }
 

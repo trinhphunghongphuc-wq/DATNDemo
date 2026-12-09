@@ -22,10 +22,10 @@ class IpfsServiceIntegrationTest {
         ipfsService = new IpfsServiceImpl(
                 RestClient.builder(),
                 objectMapper,
-                "http://127.0.0.1:5001"
+                "http://127.0.0.1:5001",
+                ""
         );
     }
-
     @Test
     void uploadAndReadJson_shouldReturnOriginalJson() throws Exception {
         String originalJson = """
