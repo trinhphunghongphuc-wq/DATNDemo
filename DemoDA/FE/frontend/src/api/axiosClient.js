@@ -1,7 +1,8 @@
 import axios from "axios";
+import { API_ROOT } from "./baseUrl";
 
 const axiosClient = axios.create({
-  baseURL: "http://localhost:8080/api",
+  baseURL: API_ROOT,
 });
 
 export function expireSession() {

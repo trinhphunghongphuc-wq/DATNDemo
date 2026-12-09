@@ -68,9 +68,16 @@ export default function WalletAnchorPage() {
       if (account.toLowerCase() !== request.walletAddress.toLowerCase()) {
         throw new Error(`Hãy chọn đúng ví đã gán cho lô: ${request.walletAddress}`);
       }
-      const network = await provider.request({ method: "eth_chainId" });
+      let network = await provider.request({ method: "eth_chainId" });
       if (BigInt(network) !== BigInt(request.chainId)) {
-        throw new Error(`Hãy chuyển ví sang mạng chain ID ${request.chainId}.`);
+        await provider.request({
+          method: "wallet_switchEthereumChain",
+          params: [{ chainId: `0x${BigInt(request.chainId).toString(16)}` }],
+        });
+        network = await provider.request({ method: "eth_chainId" });
+        if (BigInt(network) !== BigInt(request.chainId)) {
+          throw new Error(`Hãy chuyển ví sang mạng chain ID ${request.chainId}.`);
+        }
       }
       const signature = await provider.request({
         method: "eth_signTypedData_v4",

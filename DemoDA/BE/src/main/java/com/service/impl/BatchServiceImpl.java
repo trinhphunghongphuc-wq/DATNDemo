@@ -16,6 +16,7 @@ import com.security.CustomUserDetails;
 import com.service.BatchService;
 import com.service.MerkleService;
 import com.service.RecordService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import com.dto.product.ProductCategoryResponse;
 import java.time.LocalDate;
@@ -35,6 +36,9 @@ import com.repository.StageAnchorTransactionRepository;
 
 @Service
 public class BatchServiceImpl implements BatchService {
+
+    @Value("${app.public-url:http://localhost:5173}")
+    private String publicAppUrl = "http://localhost:5173";
 
     private final BatchRepository batchRepository;
     private final RecordService recordService;
@@ -69,7 +73,7 @@ public class BatchServiceImpl implements BatchService {
     public BatchResponse createBatch(BatchRequest request, Role role) {
         Batch savedBatch = createBatchEntity(request, role);
 
-        String qrContent = "http://localhost:5173/trace/batch/"
+        String qrContent = publicAppUrl.replaceAll("/+$", "") + "/trace/batch/"
                 + savedBatch.getBatchCode();
 
         return new BatchResponse(
