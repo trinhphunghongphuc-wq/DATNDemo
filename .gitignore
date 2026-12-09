@@ -47,3 +47,5 @@ DemoDA/BE/target/
 
 DemoDA/SmartContract/web3j-artifacts/DemoDA/FE/frontend/public/assets/
 DemoDA/FE/frontend/public/maps/
+
+**/device-keys/
