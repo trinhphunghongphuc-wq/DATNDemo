@@ -169,7 +169,9 @@ public class ProductServiceImpl implements ProductService {
                         new IllegalArgumentException("Retail unit not found"));
 
         Batch batch = unit.getBatch();
-        List<Record> records = recordRepository.findByBatchId(batch.getId());
+
+        List<Record> records =
+                recordRepository.findByBatchIdOrderByLeafIndexAsc(batch.getId());
 
         JsonNode harvest = records.stream()
                 .filter(record -> record.getRecordType() == RecordType.HARVEST)
@@ -211,13 +213,31 @@ public class ProductServiceImpl implements ProductService {
                 unit.getRetailRecordKey(),
 
                 producerName,
-                text(harvest, "farmName", "farm"),
+                findPublicFarmName(batch, records),
                 text(harvest, "fieldLocation", "harvestLocation"),
                 parseDate(text(harvest, "harvestDate")),
                 recommended,
                 summarizeTransport(batch, records, category),
                 summarizeRetailStorage(batch, records, unit, category)
         );
+    }
+
+    private String findPublicFarmName(Batch batch, List<Record> records) {
+        for (RecordType type : List.of(RecordType.PRODUCTION, RecordType.HARVEST)) {
+            for (Record record : records) {
+                if (record.getRecordType() != type
+                        || Boolean.TRUE.equals(record.getEncrypted())) {
+                    continue;
+                }
+
+                String farmName = text(readRecordData(batch, record), "farmName", "farm");
+
+                if (farmName != null) {
+                    return farmName;
+                }
+            }
+        }
+        return null;
     }
 
 

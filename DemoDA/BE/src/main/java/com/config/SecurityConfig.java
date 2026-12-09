@@ -2,6 +2,7 @@ package com.config;
 
 import jakarta.servlet.DispatcherType;
 import com.security.JwtAuthFilter;
+import com.audit.AuditLogFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,6 +28,7 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
+    private final AuditLogFilter auditLogFilter;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http)
@@ -39,21 +41,26 @@ public class SecurityConfig {
                                 SessionCreationPolicy.STATELESS
                         )
                 )
-                .exceptionHandling(ex -> ex.authenticationEntryPoint(
-                        (request, response, authException) -> {
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint((request, response, exception) -> {
                             response.setStatus(401);
-                            response.setContentType(
-                                    "application/json;charset=UTF-8"
-                            );
+                            response.setContentType("application/json;charset=UTF-8");
                             response.getWriter().write(
                                     "{\"message\":\"Phiên đăng nhập đã hết hạn hoặc không hợp lệ.\"}"
                             );
-                        }
-                ))
+                        })
+                        .accessDeniedHandler((request, response, exception) -> {
+                            response.setStatus(403);
+                            response.setContentType("application/json;charset=UTF-8");
+                            response.getWriter().write(
+                                    "{\"message\":\"Bạn không có quyền thực hiện thao tác này.\"}"
+                            );
+                        })
+                )
                 .authorizeHttpRequests(auth -> auth
-                        // The initial SSE request is authenticated normally. Permit only
-                        // its internal async redispatch when the emitter completes.
-                        .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
+                        // Authenticate initial requests. Permit internal async/error redispatches
+                        // so the original HTTP error status is not replaced by a second 401.
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/auth/**").permitAll()
 
@@ -86,7 +93,8 @@ public class SecurityConfig {
                 .addFilterBefore(
                         jwtAuthFilter,
                         UsernamePasswordAuthenticationFilter.class
-                );
+                )
+                .addFilterBefore(auditLogFilter, JwtAuthFilter.class);
 
         return http.build();
     }
@@ -114,6 +122,13 @@ public class SecurityConfig {
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
+    }
+
+    @Bean
+    public FilterRegistrationBean<AuditLogFilter> auditLogFilterRegistration(AuditLogFilter filter) {
+        var registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     @Bean

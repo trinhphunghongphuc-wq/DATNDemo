@@ -16,7 +16,7 @@ public class JwtService {
 
     // ít nhất 32 ký tự
 //    private static final String SECRET_KEY = "mysecretkeymysecretkeymysecretkey12";
-    private static final long EXPIRATION_TIME = 1000 * 60 * 60 * 24; // 1 ngày
+    private static final long EXPIRATION_TIME = 1000 * 60 * 60* 24; // 1 ngày
 
 //    private SecretKey getSignInKey() {
 //        return Keys.hmacShaKeyFor(SECRET_KEY.getBytes());
