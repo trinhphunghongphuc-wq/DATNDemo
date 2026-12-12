@@ -90,12 +90,9 @@ public class BatchServiceImpl implements BatchService {
     @Transactional
     public Batch createBatchEntity(BatchRequest request, Role role) {
 
-        boolean hasDistributor = request.getDistributorId() != null;
-        boolean hasRetailer = request.getRetailerId() != null;
-
-        if (hasDistributor != hasRetailer) {
-            throw new RuntimeException(
-                    "Both distributorId and retailerId are required when assigning delivery"
+        if (request.getDistributorId() == null || request.getRetailerId() == null) {
+            throw new IllegalArgumentException(
+                    "Vui lòng chọn cả đơn vị vận chuyển và đơn vị bán lẻ nhận hàng."
             );
         }
         ProductCategory productCategory = null;
@@ -105,14 +102,10 @@ public class BatchServiceImpl implements BatchService {
                     .orElseThrow(() -> new RuntimeException("Product category not found"));
         }
 
-        BatchStatus initialStatus = hasDistributor
-                ? BatchStatus.ASSIGNED_TO_DISTRIBUTOR
-                : BatchStatus.CREATED;
-
         Batch batch = Batch.builder()
                 .name(request.getName())
                 .batchCode(generateBatchCode())
-                .status(initialStatus)
+                .status(BatchStatus.ASSIGNED_TO_DISTRIBUTOR)
                 .anchorStatus(AnchorStatus.NOT_ANCHORED)
                 .expiryDate(request.getExpiryDate())
                 .distributorId(request.getDistributorId())

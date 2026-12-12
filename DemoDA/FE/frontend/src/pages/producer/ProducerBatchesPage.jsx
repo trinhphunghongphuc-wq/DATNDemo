@@ -352,13 +352,8 @@ async function handleCreate(event) {
   setError("");
   setNotice("");
 
-  const hasDistributor = form.distributorId !== "";
-  const hasRetailer = form.retailerId !== "";
-
-  if (hasDistributor !== hasRetailer) {
-    setError(
-      "Nếu chỉ định nơi phân phối, hãy nhập cả Distributor ID và Retailer ID."
-    );
+  if (!form.distributorId || !form.retailerId) {
+    setError("Vui lòng chọn cả đơn vị vận chuyển và đơn vị bán lẻ nhận hàng.");
     return;
   }
 
@@ -384,10 +379,8 @@ async function handleCreate(event) {
       productCategoryId: Number(form.productCategoryId),
     }),
 
-    ...(hasDistributor && {
-      distributorId: Number(form.distributorId),
-      retailerId: Number(form.retailerId),
-    }),
+    distributorId: Number(form.distributorId),
+    retailerId: Number(form.retailerId),
   };
 
   setBusy(true);
@@ -597,11 +590,12 @@ async function handleCreate(event) {
 
             <div>
               <label htmlFor="batch-distributor" className="text-sm">
-                Đơn vị vận chuyển
+                Đơn vị vận chuyển <span className="text-red-400">*</span>
               </label>
 
               <select
                 id="batch-distributor"
+                required
                 value={form.distributorId}
                 disabled={partnersLoading}
                 onChange={(event) =>
@@ -613,7 +607,7 @@ async function handleCreate(event) {
                 className={INPUT_CLASS}
               >
                 <option value="">
-                  {partnersLoading ? "Đang tải..." : "Chưa chỉ định"}
+                  {partnersLoading ? "Đang tải..." : "Chọn đơn vị vận chuyển"}
                 </option>
 
                 {distributors.map((partner) => (
@@ -626,11 +620,12 @@ async function handleCreate(event) {
 
             <div>
               <label htmlFor="batch-retailer" className="text-sm">
-                Đơn vị bán lẻ nhận hàng
+                Đơn vị bán lẻ nhận hàng <span className="text-red-400">*</span>
               </label>
 
               <select
                 id="batch-retailer"
+                required
                 value={form.retailerId}
                 disabled={partnersLoading}
                 onChange={(event) =>
@@ -642,7 +637,7 @@ async function handleCreate(event) {
                 className={INPUT_CLASS}
               >
                 <option value="">
-                  {partnersLoading ? "Đang tải..." : "Chưa chỉ định"}
+                  {partnersLoading ? "Đang tải..." : "Chọn đơn vị bán lẻ nhận hàng"}
                 </option>
 
                 {retailers.map((partner) => (
@@ -656,10 +651,12 @@ async function handleCreate(event) {
 
           </div>
 
-          <p className="text-xs text-slate-400">
-            Nếu chỉ định phân phối ngay khi tạo lô, nhập cả hai ID.
-            Nếu chưa chỉ định, để trống cả hai.
-          </p>
+          {!partnersLoading && (!distributors.length || !retailers.length) && (
+            <p className="text-sm text-amber-300">
+              Cần có cả đơn vị vận chuyển và đơn vị bán lẻ để tạo lô.{" "}
+              <Link className="underline" to="/producer/partners">Quản lý đối tác</Link>
+            </p>
+          )}
 
           <div className="space-y-4 border-t border-slate-800 pt-4">
             <h3 className="font-semibold">Record ban đầu</h3>
@@ -710,7 +707,7 @@ async function handleCreate(event) {
 
           <button
             type="submit"
-            disabled={busy}
+            disabled={busy || partnersLoading || !form.distributorId || !form.retailerId}
             className="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold hover:bg-emerald-500 disabled:opacity-50"
           >
             {busy ? "Đang tạo..." : "Tạo batch"}

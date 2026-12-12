@@ -123,13 +123,9 @@ public class ProducerPartnerService {
             Long distributorId,
             Long retailerId
     ) {
-        if (distributorId == null && retailerId == null) {
-            return;
-        }
-
         if (distributorId == null || retailerId == null) {
             throw new IllegalArgumentException(
-                    "Both distributorId and retailerId are required"
+                    "Vui lòng chọn cả đơn vị vận chuyển và đơn vị bán lẻ nhận hàng."
             );
         }
 
