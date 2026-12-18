@@ -24,6 +24,167 @@ function formatUsd(value) {
   })}`;
 }
 
+function stats(samples, key) {
+  const ms = samples.map((row) => row[key] / 1e6).sort((a, b) => a - b);
+  const n = ms.length;
+  const mean = ms.reduce((sum, x) => sum + x, 0) / n;
+  const median = (ms[Math.floor((n - 1) / 2)] + ms[Math.floor(n / 2)]) / 2;
+  const sd = n > 1
+    ? Math.sqrt(ms.reduce((sum, x) => sum + (x - mean) ** 2, 0) / (n - 1))
+    : null;
+  return { mean, median, sd };
+}
+
+function proofCsv(result, raw) {
+  const rows = [[
+    "run_id", "started_at_utc", "warmups", "n", "leaf_index", "sibling_bytes",
+    ...(raw ? ["rep", "generate_ns", "verify_ns"] : [
+      "reps", "generate_mean_ms", "generate_median_ms", "generate_sd_ms",
+      "verify_mean_ms", "verify_median_ms", "verify_sd_ms",
+    ]),
+  ]];
+  for (const { recordCount, leafIndex, samples } of result.groups) {
+    const base = [result.runId, result.startedAt, result.warmups, recordCount, leafIndex, samples[0].proofBytes];
+    if (raw) {
+      samples.forEach((s, i) => rows.push([...base, i + 1, s.generationNs, s.verificationNs]));
+    } else {
+      const gen = stats(samples, "generationNs");
+      const ver = stats(samples, "verificationNs");
+      rows.push([...base, samples.length, gen.mean, gen.median, gen.sd, ver.mean, ver.median, ver.sd]);
+    }
+  }
+  return rows.map((row) => row.join(",")).join("\r\n") + "\r\n";
+}
+
+const field = "mt-1.5 w-full rounded-xl border border-slate-700 bg-[#0b1020] px-3 py-2 text-white";
+const csvButton = "rounded-lg border border-slate-600 px-3 py-2 text-xs font-medium text-slate-200 hover:border-blue-400";
+const duration = new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 4, maximumFractionDigits: 6 });
+
+function download(result, raw) {
+  const blob = new Blob([proofCsv(result, raw)], { type: "text/csv;charset=utf-8" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = ["merkle", result.runId, raw ? "samples.csv" : "summary.csv"].join("-");
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function ProofBenchmarkPanel({ busy, onBusy }) {
+  const [sizes, setSizes] = useState("10, 50, 100, 250, 300, 500");
+  const [repetitions, setRepetitions] = useState(10);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState("");
+  const [running, setRunning] = useState(false);
+
+  async function run(event) {
+    event.preventDefault();
+    if (busy || running) return;
+    const tokens = sizes.split(",").map((x) => x.trim());
+    const counts = tokens.map(Number);
+    const repeat = Number(repetitions);
+    if (counts.length > 10 || new Set(counts).size !== counts.length ||
+        tokens.some((s) => !/^\d+$/.test(s)) || counts.some((n) => n < 1 || n > 1000)) {
+      setError("Nhập 1–10 số nguyên khác nhau từ 1 đến 1.000, cách nhau bằng dấu phẩy.");
+      return;
+    }
+    if (!Number.isInteger(repeat) || repeat < 1 || repeat > 10) {
+      setError("Chọn từ 1 đến 10 lần lặp.");
+      return;
+    }
+    setRunning(true);
+    onBusy(true);
+    setError("");
+    try {
+      const { data } = await axiosClient.post("/admin/evaluations/proof-only", null, {
+        params: { sizes: counts.join(","), repetitions: repeat },
+      });
+      if (data?.groups?.length !== counts.length ||
+          data.groups.some((g, i) => g.recordCount !== counts[i] || g.samples?.length !== repeat)) {
+        setError("Kết quả không đầy đủ. Kiểm tra phiên bản backend.");
+        return;
+      }
+      setResult(data);
+    } catch (err) {
+      setError(err.response?.data?.message || "Không đo được Merkle Proof. Kiểm tra kết nối và phiên bản backend.");
+    } finally {
+      setRunning(false);
+      onBusy(false);
+    }
+  }
+
+  return (
+    <section className="rounded-2xl border border-slate-800 bg-[#111827] p-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="font-semibold">Hiệu năng Merkle Proof</h2>
+        <span className="rounded-full bg-emerald-400/10 px-3 py-1 text-xs text-emerald-300">Không tốn gas</span>
+      </div>
+      <p className="mt-2 text-sm text-slate-400">
+        Đo trên máy chủ với các lá có sẵn trong bộ nhớ. Không tính thời gian tạo lá, đọc dữ liệu hoặc chờ mạng.
+      </p>
+      <form onSubmit={run} className="mt-4 flex flex-wrap items-end gap-4">
+        <label className="min-w-0 flex-auto text-sm text-slate-400">
+          Số bản ghi ở mỗi mức
+          <input className={field} value={sizes} onChange={(e) => setSizes(e.target.value)}
+            disabled={running} maxLength={80} required />
+        </label>
+        <label className="w-32 text-sm text-slate-400">
+          Lần lặp mỗi mức
+          <input className={field} type="number" min="1" max="10" required
+            disabled={running} value={repetitions} onChange={(e) => setRepetitions(e.target.value)} />
+        </label>
+        <button type="submit" disabled={running || busy}
+          className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold hover:bg-blue-500 disabled:opacity-50">
+          {running ? "Đang đo…" : "Đo Merkle Proof"}
+        </button>
+      </form>
+      {error && <p role="alert" className="mt-3 text-sm text-red-300">{error}</p>}
+      {result && (
+        <div className="mt-5 border-t border-slate-800 pt-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="mr-auto text-sm text-emerald-300">
+              Lần đo thành công gần nhất · {new Date(result.startedAt).toLocaleString("vi-VN")}
+            </p>
+            <button type="button" className={csvButton} onClick={() => download(result, false)}>CSV tổng hợp</button>
+            <button type="button" className={csvButton} onClick={() => download(result, true)}>CSV từng lượt</button>
+          </div>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full whitespace-nowrap text-right text-sm tabular-nums">
+              <thead className="bg-slate-800 text-xs text-slate-300">
+                <tr>{["Bản ghi", "Lượt", "Sinh TB (ms)", "Sinh trung vị (ms)", "Xác minh TB (ms)", "Xác minh trung vị (ms)", "Proof (byte)"].map(
+                  (name) => <th className="p-3 text-right" key={name}>{name}</th>
+                )}</tr>
+              </thead>
+              <tbody>
+                {result.groups.map(({ recordCount, samples }) => {
+                  const gen = stats(samples, "generationNs");
+                  const ver = stats(samples, "verificationNs");
+                  return (
+                    <tr className="border-b border-slate-800" key={recordCount}>
+                      <td className="p-3">{recordCount}</td>
+                      <td className="p-3">{samples.length}</td>
+                      <td className="p-3">{duration.format(gen.mean)}</td>
+                      <td className="p-3">{duration.format(gen.median)}</td>
+                      <td className="p-3">{duration.format(ver.mean)}</td>
+                      <td className="p-3">{duration.format(ver.median)}</td>
+                      <td className="p-3">{samples[0].proofBytes}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 text-xs leading-5 text-slate-400">
+            Mỗi mức bỏ qua {result.warmups} lượt làm nóng và đo lá ở chỉ số ⌊n/2⌋. Kích thước chỉ tính các giá trị băm anh em.
+            Kết quả không lưu vào lịch sử blockchain. Hãy tải CSV trước khi rời trang hoặc đo lại.
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function AdminEvaluationsPage() {
   const [history, setHistory] = useState([]);
   const [selectedRunId, setSelectedRunId] = useState(null);
@@ -38,6 +199,7 @@ export default function AdminEvaluationsPage() {
   const [batchId, setBatchId] = useState("");
 
   const [loading, setLoading] = useState(true);
+  const [proofRunning, setProofRunning] = useState(false);
   const [running, setRunning] = useState(false);
   const [costLoading, setCostLoading] = useState(false);
   const [stageLoading, setStageLoading] = useState(false);
@@ -84,6 +246,7 @@ export default function AdminEvaluationsPage() {
   );
 
   async function runEvaluation() {
+    if (proofRunning || running) return;
     const count = Number(recordCount);
     const repeat = Number(repetitions);
 
@@ -99,9 +262,10 @@ export default function AdminEvaluationsPage() {
       return;
     }
 
+    const transactions = (2 * count + 1) * repeat;
     const accepted = window.confirm(
-      `Chạy đánh giá ${count} records × ${repeat} lần?\n\n` +
-        "BE sẽ gửi giao dịch blockchain thật cho cả ba mô hình. " +
+      `Đo gas cho ${count} bản ghi × ${repeat} lần?\n\n` +
+        "Dự kiến gửi " + formatNumber(transactions) + " giao dịch blockchain thật cho ba mô hình. " +
         "Việc này có thể tốn gas và mất thời gian."
     );
     if (!accepted) return;
@@ -129,9 +293,8 @@ export default function AdminEvaluationsPage() {
           : "Đã chạy xong nhưng BE không trả runId."
       );
     } catch (err) {
-      setError(errorMessage(err));
-      // Không tự chạy lại: request trước có thể đã gửi giao dịch.
       await loadHistory();
+      setError(errorMessage(err) + " Giao dịch có thể đã được gửi. Kiểm tra lịch sử và ví trước khi chạy lại.");
     } finally {
       setRunning(false);
     }
@@ -205,7 +368,7 @@ export default function AdminEvaluationsPage() {
         </p>
         <h1 className="mt-1 text-2xl font-bold">Đánh giá chi phí lưu trữ</h1>
         <p className="mt-1 text-sm text-slate-400">
-          So sánh số giao dịch, gas và dữ liệu on-chain của ba mô hình.
+          Đo thời gian sinh và xác minh Merkle Proof hoặc so sánh chi phí blockchain của ba mô hình.
         </p>
       </header>
 
@@ -220,11 +383,17 @@ export default function AdminEvaluationsPage() {
         </p>
       )}
 
+      <ProofBenchmarkPanel busy={running} onBusy={setProofRunning} />
+
       <div className="grid gap-5 lg:grid-cols-2">
         <section className="rounded-2xl border border-slate-800 bg-[#111827] p-5">
-          <h2 className="font-semibold">Chạy đánh giá mới</h2>
+          <h2 className="font-semibold">Đánh giá gas trên blockchain</h2>
           <p className="mt-1 text-xs text-amber-300">
-            Thao tác này gửi giao dịch blockchain thật và có thể tốn gas.
+            Thao tác này gửi giao dịch thật và tốn gas.
+            {Number.isInteger(Number(recordCount)) && recordCount >= 1 && recordCount <= 1000 &&
+              Number.isInteger(Number(repetitions)) && repetitions >= 1 && repetitions <= 10 && (
+                <strong> Dự kiến {formatNumber((2 * Number(recordCount) + 1) * Number(repetitions))} giao dịch.</strong>
+              )}
           </p>
 
           <div className="mt-5 grid grid-cols-2 gap-4">
@@ -257,10 +426,10 @@ export default function AdminEvaluationsPage() {
           <button
             type="button"
             onClick={runEvaluation}
-            disabled={running}
-            className="mt-5 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold hover:bg-blue-500 disabled:opacity-50"
+            disabled={running || proofRunning}
+            className="mt-5 rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-300 disabled:opacity-50"
           >
-            {running ? "Đang chạy, vui lòng chờ..." : "Chạy đánh giá"}
+            {running ? "Đang chạy, vui lòng chờ..." : "Đo gas blockchain"}
           </button>
         </section>
 
