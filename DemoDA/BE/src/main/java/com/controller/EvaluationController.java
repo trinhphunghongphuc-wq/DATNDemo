@@ -89,8 +89,8 @@ public class EvaluationController {
                 || new HashSet<>(sizes).size() != sizes.size()) {
             throw new IllegalArgumentException("Chọn 1–10 quy mô khác nhau, mỗi mức từ 1 đến 1.000 bản ghi.");
         }
-        if (repetitions < 1 || repetitions > 10) {
-            throw new IllegalArgumentException("Số lần lặp phải từ 1 đến 10.");
+        if (repetitions < 1 || repetitions > 100) {
+            throw new IllegalArgumentException("Số lần lặp phải từ 1 đến 100.");
         }
 
         String startedAt = Instant.now().toString();

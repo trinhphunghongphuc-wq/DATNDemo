@@ -89,7 +89,7 @@ function ProofBenchmarkPanel({ busy, onBusy }) {
       setError("Nhập 1–10 số nguyên khác nhau từ 1 đến 1.000, cách nhau bằng dấu phẩy.");
       return;
     }
-    if (!Number.isInteger(repeat) || repeat < 1 || repeat > 10) {
+    if (!Number.isInteger(repeat) || repeat < 1 || repeat > 100) {
       setError("Chọn từ 1 đến 10 lần lặp.");
       return;
     }
@@ -131,7 +131,7 @@ function ProofBenchmarkPanel({ busy, onBusy }) {
         </label>
         <label className="w-32 text-sm text-slate-400">
           Lần lặp mỗi mức
-          <input className={field} type="number" min="1" max="10" required
+          <input className={field} type="number" min="1" max="100" required
             disabled={running} value={repetitions} onChange={(e) => setRepetitions(e.target.value)} />
         </label>
         <button type="submit" disabled={running || busy}

@@ -606,10 +606,10 @@ public class EvaluationServiceImpl implements EvaluationService {
             int repetitions
     ) {
         if (repetitions < 1 ||
-                repetitions > 10) {
+                repetitions > 100) {
 
             throw new IllegalArgumentException(
-                    "repetitions must be between 1 and 10"
+                    "repetitions must be between 1 and 100"
             );
         }
     }
