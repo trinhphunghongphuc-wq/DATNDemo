@@ -10,7 +10,7 @@ import com.repository.RecordRepository;
 import com.service.EvaluationService;
 import com.service.MerkleService;
 import org.springframework.stereotype.Service;
-import org.web3j.protocol.core.methods.response.TransactionReceipt;
+import java.util.concurrent.atomic.AtomicBoolean;
 import com.entity.Record;
 import com.entity.StageAnchorTransaction;
 
@@ -61,8 +61,21 @@ public class EvaluationServiceImpl implements EvaluationService {
         this.stageAnchorTransactionRepository = stageAnchorTransactionRepository;
     }
 
+    private final AtomicBoolean evaluationRunning = new AtomicBoolean();
+
     @Override
-    public List<EvaluationResult> runComparison(
+    public List<EvaluationResult> runComparison(int recordCount, int repetitions) {
+        if (!evaluationRunning.compareAndSet(false, true)) {
+            throw new IllegalArgumentException("Đang đo gas trên máy chủ này. Không chạy chồng hai lượt.");
+        }
+        try {
+            return runExclusive(recordCount, repetitions);
+        } finally {
+            evaluationRunning.set(false);
+        }
+    }
+
+    private List<EvaluationResult> runExclusive(
             int recordCount,
             int repetitions
     ) {
@@ -219,18 +232,10 @@ public class EvaluationServiceImpl implements EvaluationService {
             List<String> rawRecords
     ) throws Exception {
 
-        BigInteger totalGasUsed = BigInteger.ZERO;
+        BigInteger totalGasUsed = evaluationBlockchainService.measureGas(rawRecords, true, runId);
         long calldataBytes = 0L;
 
         for (String rawJson : rawRecords) {
-            TransactionReceipt receipt =
-                    evaluationBlockchainService
-                            .certifyData(rawJson);
-
-            totalGasUsed = totalGasUsed.add(
-                    receipt.getGasUsed()
-            );
-
             calldataBytes +=
                     calculateDynamicBytesCallSize(rawJson);
         }
@@ -282,17 +287,7 @@ public class EvaluationServiceImpl implements EvaluationService {
         long generationTime =
                 System.nanoTime() - generationStart;
 
-        BigInteger totalGasUsed = BigInteger.ZERO;
-
-        for (String leafHash : leafHashes) {
-            TransactionReceipt receipt =
-                    evaluationBlockchainService
-                            .certifyCommitment(leafHash);
-
-            totalGasUsed = totalGasUsed.add(
-                    receipt.getGasUsed()
-            );
-        }
+        BigInteger totalGasUsed = evaluationBlockchainService.measureGas(leafHashes, false, runId);
 
         int targetIndex = rawRecords.size() / 2;
 
@@ -360,9 +355,7 @@ public class EvaluationServiceImpl implements EvaluationService {
         long generationTime =
                 System.nanoTime() - generationStart;
 
-        TransactionReceipt receipt =
-                evaluationBlockchainService
-                        .certifyCommitment(merkleRoot);
+        BigInteger merkleGas = evaluationBlockchainService.measureGas(List.of(merkleRoot), false, runId);
 
         int targetIndex = rawRecords.size() / 2;
 
@@ -403,7 +396,7 @@ public class EvaluationServiceImpl implements EvaluationService {
                 .recordCount(rawRecords.size())
                 .repetitions(1)
                 .transactionCount(1)
-                .totalGasUsed(receipt.getGasUsed())
+                .totalGasUsed(merkleGas)
                 .onChainBytes(COMMITMENT_CALL_BYTES)
                 .offChainBytes(offChainBytes)
                 .generationTimeNs(generationTime)
