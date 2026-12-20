@@ -23,6 +23,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
+
 @Service
 @RequiredArgsConstructor
 public class ProducerServiceImpl implements ProducerService {
@@ -41,9 +44,15 @@ public class ProducerServiceImpl implements ProducerService {
 
     @Override
     @Transactional
-    public ProducerBatchResponse createBatch(ProducerBatchRequest request, String username) {
+    public ProducerBatchResponse createBatch(
+            ProducerBatchRequest request,
+            String username
+    ) {
         User producer = userRepository.findByUsername(username)
                 .orElseThrow(() -> new RuntimeException("User not found: " + username));
+
+        // Kiểm tra hạn sử dụng
+        validateExpiryDate(request.getExpiryDate());
 
         producerPartnerService.validateAssignment(
                 producer,
@@ -103,6 +112,22 @@ public class ProducerServiceImpl implements ProducerService {
         return mapToProducerBatchResponse(updatedBatch);
     }
 
+    private void validateExpiryDate(LocalDate expiryDate) {
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+
+        if (expiryDate == null) {
+            throw new IllegalArgumentException(
+                    "Hạn sử dụng không được để trống."
+            );
+        }
+
+        if (!expiryDate.isAfter(today)) {
+            throw new IllegalArgumentException(
+                    "Hạn sử dụng phải lớn hơn ngày hiện tại."
+            );
+        }
+    }
+
     @Override
     @Transactional
     public ProducerBatchResponse updateExpiryDate(
@@ -115,6 +140,9 @@ public class ProducerServiceImpl implements ProducerService {
         Batch batch = getProducerBatch(batchId, username);
 
         validateBatchCanBeModified(batch);
+
+        // Kiểm tra hạn sử dụng
+        validateExpiryDate(request.getExpiryDate());
 
         batch.setExpiryDate(request.getExpiryDate());
 
