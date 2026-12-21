@@ -14,6 +14,8 @@ public interface EvaluationService {
 
     GasJob currentGasJob();
 
+    GasJob resumeGasJob(String runId);
+
     List<EvaluationResult> runComparison(
             int recordCount,
             int repetitions

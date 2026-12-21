@@ -203,6 +203,26 @@ export default function AdminEvaluationsPage() {
   const [job, setJob] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [statusError, setStatusError] = useState("");
+  async function resumeGas() {
+    if (submitting || job?.state !== "FAILED" || !window.confirm(
+      "Tiếp tục " + job.runId + "? Hệ thống sẽ kiểm tra nhóm dở và gửi các giao dịch còn thiếu, có tốn gas."
+    )) return;
+    setSubmitting(true);
+    setError("");
+    setNotice("");
+    try {
+      const { data } = await axiosClient.post("/admin/evaluations/jobs/resume", null, {
+        params: { runId: job.runId }, timeout: 20000,
+      });
+      sessionStorage.setItem("chaintrackGasRun", data.runId);
+      setJob(data);
+    } catch (err) {
+      setError(errorMessage(err) + " Kiểm tra lại trạng thái trước khi tiếp tục.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   const running = submitting || !job || job.state === "RUNNING" || Boolean(statusError);
   const [costLoading, setCostLoading] = useState(false);
   const [stageLoading, setStageLoading] = useState(false);
@@ -481,6 +501,12 @@ export default function AdminEvaluationsPage() {
             {job?.state === "FAILED" && (
               <p className="text-amber-300">Lần đo {job.runId} gặp lỗi sau {job.completed}/{job.repetitions} lượt.
                 Kiểm tra ví và log trước khi chạy lại.</p>
+            )}
+            {job?.state === "FAILED" && !statusError && (
+              <button type="button" className="mt-2 underline disabled:opacity-50"
+                disabled={submitting || proofRunning} onClick={resumeGas}>
+                Tiếp tục lần đo Sepolia ({job.completed}/{job.repetitions})
+              </button>
             )}
           </div>
         </section>

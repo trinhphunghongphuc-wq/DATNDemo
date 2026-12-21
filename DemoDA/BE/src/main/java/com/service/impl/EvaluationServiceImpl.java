@@ -69,6 +69,9 @@ public class EvaluationServiceImpl implements EvaluationService {
             java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "gas-benchmark"));
     private volatile GasJob current = new GasJob(null, "IDLE", 0, 0, 0);
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private GasJournal journal;
+
     @jakarta.annotation.PreDestroy
     public void stopWorker() {
         worker.shutdown();
@@ -76,46 +79,81 @@ public class EvaluationServiceImpl implements EvaluationService {
 
     @Override
     public GasJob currentGasJob() {
-        return current;
+        return evaluationBlockchainService.resumable() ? journal.status() : current;
     }
 
     // Hai API dùng chung khóa vì mọi giao dịch đều dùng cùng ví.
-    private GasJob reserve(int count, int repeat) {
+    private GasJournal.Claim reserve(int count, int repeat, GasJob previous) {
         validateRecordCount(count);
         validateRepetitions(repeat);
         if (!evaluationRunning.compareAndSet(false, true)) {
             throw new IllegalStateException("Đã có lượt đo gas đang chạy.");
         }
-        current = new GasJob(UUID.randomUUID().toString(), "RUNNING", count, repeat, 0);
-        return current;
+        try {
+            GasJob next = new GasJob(previous == null ? UUID.randomUUID().toString() : previous.runId(),
+                    "RUNNING", count, repeat, previous == null ? 0 : previous.completed());
+            GasJournal.Claim claim = evaluationBlockchainService.resumable()
+                    ? journal.claim(next, previous != null) : new GasJournal.Claim(next,null);
+            current = next;
+            return claim;
+        } catch (RuntimeException ex) {
+            evaluationRunning.set(false);
+            throw ex;
+        }
     }
 
     @Override
     public GasJob startGasJob(int count, int repeat) {
-        GasJob job = reserve(count, repeat);
+        return submit(reserve(count, repeat, null));
+    }
+
+    @Override
+    public GasJob resumeGasJob(String runId) {
+        GasJob old = currentGasJob();
+        if (!evaluationBlockchainService.resumable() || !"FAILED".equals(old.state())
+                || !runId.equals(old.runId()))
+            throw new IllegalStateException("Không có lần đo Sepolia phù hợp để tiếp tục.");
+        return submit(reserve(old.recordCount(),old.repetitions(),old));
+    }
+
+    private GasJob submit(GasJournal.Claim claim) {
+        GasJob job = claim.job();
         try {
             worker.execute(() -> {
                 try {
-                    executeJob(job);
+                    executeJob(claim);
                 } catch (RuntimeException ex) {
                     LOG.error("benchmark run={} failed", job.runId(), ex);
                 }
             });
         } catch (java.util.concurrent.RejectedExecutionException ex) {
-            current = new GasJob(job.runId(), "FAILED", count, repeat, 0);
-            evaluationRunning.set(false);
+            current = new GasJob(job.runId(), "FAILED", job.recordCount(), job.repetitions(), job.completed());
+            try {
+                if (claim.owner()!=null) journal.failed(claim);
+            } finally {
+                evaluationRunning.set(false);
+            }
             throw new IllegalStateException("Máy chủ đang dừng, chưa gửi giao dịch.");
         }
         return job;
     }
 
-    private List<EvaluationResult> executeJob(GasJob job) {
+    private List<EvaluationResult> executeJob(GasJournal.Claim claim) {
+        GasJob job = claim.job();
+        if (claim.owner()!=null) journal.enter(claim);
         boolean saved = false;
         try {
             var results = runExclusive(job.recordCount(), job.repetitions(), job.runId());
             saved = true;
             return results;
         } finally {
+            if (claim.owner()!=null) {
+                journal.leave();
+                if (!saved) {
+                    try { journal.failed(claim); }
+                    catch (RuntimeException e) { LOG.error("Không cập nhật được trạng thái lần đo",e); }
+                }
+            }
             current = new GasJob(job.runId(), saved ? "COMPLETED" : "FAILED",
                     job.recordCount(), job.repetitions(), current.completed());
             evaluationRunning.set(false);
@@ -124,19 +162,20 @@ public class EvaluationServiceImpl implements EvaluationService {
 
     @Override
     public List<EvaluationResult> runComparison(int recordCount, int repetitions) {
-        GasJob job;
+        GasJournal.Claim claim;
         try {
-            job = reserve(recordCount, repetitions);
+            claim = reserve(recordCount, repetitions, null);
         } catch (IllegalStateException ex) {
             throw new IllegalArgumentException(ex.getMessage(), ex);
         }
-        return executeJob(job);
+        return executeJob(claim);
     }
 
     private List<EvaluationResult> runExclusive(int recordCount, int repetitions, String runId) {
         // Cùng dữ liệu và salt cho cả ba mô hình trong một run.
-        List<String> rawRecords = generateSampleRecords(recordCount);
-        List<String> salts = generateSalts(recordCount);
+        var savedInputs = journal.inputs(generateSampleRecords(recordCount),generateSalts(recordCount));
+        List<String> rawRecords = savedInputs.records();
+        List<String> salts = savedInputs.salts();
 
         long offChainBytes = rawRecords.stream()
                 .mapToLong(value ->
@@ -153,7 +192,28 @@ public class EvaluationServiceImpl implements EvaluationService {
         List<EvaluationResult> allSamples = new ArrayList<>();
 
         try {
-            for (int iteration = 0; iteration < repetitions; iteration++) {
+            int completed = journal.completedRounds();
+            if (completed > 0) {
+                var previous = getSamplesByRunId(runId);
+                var seen = new java.util.HashSet<String>();
+                for (EvaluationResult sample : previous) {
+                    int index = sample.getSampleIndex();
+                    if (index < 1 || index > completed || sample.getRecordCount() != recordCount
+                            || !seen.add(index + ":" + sample.getEvaluationModel())) {
+                        throw new IllegalStateException("Dữ liệu đã lưu không khớp lần đo.");
+                    }
+                    switch (sample.getEvaluationModel()) {
+                        case FULL_ON_CHAIN -> fullMeasurements.add(sample);
+                        case HASH_PER_RECORD -> hashMeasurements.add(sample);
+                        case MERKLE_BATCHING -> merkleMeasurements.add(sample);
+                    }
+                }
+                if (fullMeasurements.size() != completed || hashMeasurements.size() != completed
+                        || merkleMeasurements.size() != completed) {
+                    throw new IllegalStateException("Thiếu mẫu đã lưu. Dừng trước khi gửi giao dịch.");
+                }
+            }
+            for (int iteration = completed; iteration < repetitions; iteration++) {
                 int sampleIndex = iteration + 1;
 
                 EvaluationResult hashResult;
@@ -188,9 +248,12 @@ public class EvaluationServiceImpl implements EvaluationService {
                 merkleMeasurements.add(merkleResult);
                 fullMeasurements.add(fullResult);
 
-                allSamples.add(hashResult);
-                allSamples.add(merkleResult);
-                allSamples.add(fullResult);
+                var samples = List.of(hashResult, merkleResult, fullResult);
+                if (journal.active()) {
+                    journal.round(sampleIndex, () -> evaluationResultRepository.saveAll(samples));
+                } else {
+                    allSamples.addAll(samples);
+                }
                 current = new GasJob(runId, "RUNNING", recordCount, repetitions, sampleIndex);
                 LOG.info("benchmark run={} completed={}/{}", runId, sampleIndex, repetitions);
             }
@@ -221,7 +284,7 @@ public class EvaluationServiceImpl implements EvaluationService {
             allSamples.add(hashAverage);
             allSamples.add(merkleAverage);
 
-            evaluationResultRepository.saveAll(allSamples);
+            journal.finish(() -> evaluationResultRepository.saveAll(allSamples));
 
             // Giữ response cũ: FE vẫn nhận đúng ba dòng trung bình.
             return List.of(fullAverage, hashAverage, merkleAverage);
