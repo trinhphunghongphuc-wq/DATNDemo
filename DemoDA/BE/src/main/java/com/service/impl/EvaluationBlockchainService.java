@@ -110,6 +110,13 @@ public class EvaluationBlockchainService {
 
     private static final Logger LOG = LoggerFactory.getLogger(EvaluationBlockchainService.class);
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private GasJournal journal;
+
+    boolean resumable() {
+        return configuredChainId == 11155111L && maxPrice.signum() > 0;
+    }
+
     public BigInteger measureGas(List<String> inputs, boolean fullJson, String runId) throws Exception {
         BigInteger total = BigInteger.ZERO;
         if (window == 1 && maxPrice.signum() == 0) {
@@ -130,16 +137,28 @@ public class EvaluationBlockchainService {
         }
         var contract = loadContract();
         var poller = new PollingTransactionReceiptProcessor(web3j, 3000L, 200);
-        BigInteger expected = null;
+        BigInteger expected = journal.bind(configuredChainId + ":" + credentials.getAddress()
+                + ":" + contractAddress + ":" + window + ":" + gasLimit);
         for (int start = 0; start < inputs.size(); start += window) {
-            BigInteger nonce = nonceAt(DefaultBlockParameterName.LATEST);
-            if (!nonce.equals(nonceAt(DefaultBlockParameterName.PENDING))
-                    || (expected != null && !expected.equals(nonce))) {
-                throw new IllegalStateException("Ví còn giao dịch pending hoặc nonce đã thay đổi. Kiểm tra ví trước khi chạy lại.");
-            }
-            BigInteger price = benchmarkPrice();
-            List<String> hashes = new ArrayList<>();
             int end = Math.min(inputs.size(), start + window);
+            int size = end - start;
+            GasJournal.Plan plan = journal.read();
+            // Chỉ dùng lại gas của nhóm đã kiểm tra đủ receipt.
+            if (plan != null && plan.gas() != null) {
+                total = total.add(plan.gas());
+                journal.advance(size);
+                continue;
+            }
+            BigInteger low = plan == null ? expected : plan.nonce();
+            BigInteger high = plan == null ? expected : low.add(BigInteger.valueOf(size));
+            BigInteger live = NonceGate.await(low, high,
+                    () -> nonceAt(DefaultBlockParameterName.LATEST),
+                    () -> nonceAt(DefaultBlockParameterName.PENDING), System::nanoTime, Thread::sleep);
+            BigInteger nonce = plan == null ? live : plan.nonce();
+            BigInteger price = plan == null ? benchmarkPrice() : plan.price();
+            if (price.compareTo(maxPrice)>0) throw new IllegalStateException("Giá của nhóm cũ vượt trần.");
+            List<String> hashes = new ArrayList<>();
+            List<String> payloads = new ArrayList<>();
             for (int i = start; i < end; i++) {
                 String value = inputs.get(i);
                 String data = fullJson
@@ -149,9 +168,32 @@ public class EvaluationBlockchainService {
                 var tx = RawTransaction.createTransaction(nonce, price, gasLimit, contractAddress, data);
                 byte[] signed = TransactionEncoder.signMessage(tx, configuredChainId, credentials);
                 String hash = Numeric.toHexString(Hash.sha3(signed));
+                hashes.add(hash);
+                payloads.add(Numeric.toHexString(signed));
+                nonce = nonce.add(BigInteger.ONE);
+            }
+            String fingerprint = String.join(",", hashes);
+            if (plan == null) {
+                journal.prepare(new GasJournal.Plan(live, price, fingerprint, null));
+            } else if (!fingerprint.equals(plan.hashes())) {
+                throw new IllegalStateException("Dữ liệu giao dịch khác kế hoạch đã lưu.");
+            }
+            int mined = plan == null ? 0 : live.subtract(plan.nonce()).intValueExact();
+            // Đối chiếu mọi nonce đã dùng trước khi gửi phần còn thiếu.
+            for (int k = 0; k < mined; k++) {
+                var old = checked(web3j.ethGetTransactionReceipt(hashes.get(k)).send())
+                        .getTransactionReceipt().orElseThrow(() ->
+                                new IllegalStateException("Nonce đã dùng nhưng chưa tìm thấy đúng receipt."));
+                if (!old.isStatusOK() || !hashes.get(k).equalsIgnoreCase(old.getTransactionHash())
+                        || !contractAddress.equalsIgnoreCase(old.getTo()))
+                    throw new IllegalStateException("Receipt cũ không hợp lệ.");
+            }
+            nonce = live;
+            for (int k = mined; k < size; k++) {
+                String hash = hashes.get(k);
                 LOG.info("benchmark run={} nonce={} priceWei={} tx={} submitting", runId, nonce, price, hash);
                 try {
-                    var response = checked(web3j.ethSendRawTransaction(Numeric.toHexString(signed)).send());
+                    var response = checked(web3j.ethSendRawTransaction(payloads.get(k)).send());
                     if (!hash.equalsIgnoreCase(response.getTransactionHash())) {
                         throw new IllegalStateException("RPC trả về mã giao dịch khác dự kiến.");
                     }
@@ -159,10 +201,10 @@ public class EvaluationBlockchainService {
                     throw new IllegalStateException("Dừng gửi tại nonce " + nonce + ", kiểm tra " + hash
                             + " và các giao dịch trước đó trong log " + runId, ex);
                 }
-                hashes.add(hash);
                 nonce = nonce.add(BigInteger.ONE);
             }
             expected = nonce;
+            BigInteger groupGas = BigInteger.ZERO;
             // Cùng một ví nên khi nonce cuối được ghi, các nonce trước cũng đã được xử lý.
             for (int i = hashes.size() - 1; i >= 0; i--) {
                 String hash = hashes.get(i);
@@ -177,9 +219,11 @@ public class EvaluationBlockchainService {
                         || !contractAddress.equalsIgnoreCase(receipt.getTo())) {
                     throw new IllegalStateException("Biên nhận lỗi hoặc giao dịch thất bại: " + hash);
                 }
-                total = total.add(receipt.getGasUsed());
+                groupGas = groupGas.add(receipt.getGasUsed());
                 LOG.info("benchmark run={} tx={} gasUsed={}", runId, hash, receipt.getGasUsed());
             }
+            journal.confirm(size, nonce, groupGas);
+            total = total.add(groupGas);
         }
         return total;
     }

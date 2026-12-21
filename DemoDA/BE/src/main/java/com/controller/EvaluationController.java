@@ -42,6 +42,15 @@ public class EvaluationController {
         }
     }
 
+    @PostMapping("/jobs/resume")
+    public ResponseEntity<?> resumeJob(@RequestParam("runId") String runId) {
+        try {
+            return ResponseEntity.accepted().body(evaluationService.resumeGasJob(runId));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(409).body(Map.of("message", ex.getMessage()));
+        }
+    }
+
     @GetMapping("/jobs/current")
     public ResponseEntity<EvaluationService.GasJob> currentJob() {
         return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
