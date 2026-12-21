@@ -29,6 +29,25 @@ public class EvaluationController {
     private final AtomicBoolean proofBusy = new AtomicBoolean();
     private static final int WARMUPS = 20;
 
+    @PostMapping("/jobs")
+    public ResponseEntity<?> startJob(@RequestParam("recordCount") int count,
+                                      @RequestParam("repetitions") int repeat) {
+        try {
+            var job = evaluationService.startGasJob(count, repeat);
+            return ResponseEntity.accepted().body(job);
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(409).body(Map.of("message", ex.getMessage()));
+        }
+    }
+
+    @GetMapping("/jobs/current")
+    public ResponseEntity<EvaluationService.GasJob> currentJob() {
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(evaluationService.currentGasJob());
+    }
+
     /*
      * Chạy cùng một bộ dữ liệu qua:
      * 1. HASH_PER_RECORD

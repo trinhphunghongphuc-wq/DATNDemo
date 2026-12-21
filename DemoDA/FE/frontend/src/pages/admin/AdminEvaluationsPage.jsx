@@ -200,7 +200,10 @@ export default function AdminEvaluationsPage() {
 
   const [loading, setLoading] = useState(true);
   const [proofRunning, setProofRunning] = useState(false);
-  const [running, setRunning] = useState(false);
+  const [job, setJob] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [statusError, setStatusError] = useState("");
+  const running = submitting || !job || job.state === "RUNNING" || Boolean(statusError);
   const [costLoading, setCostLoading] = useState(false);
   const [stageLoading, setStageLoading] = useState(false);
   const [error, setError] = useState("");
@@ -223,6 +226,50 @@ export default function AdminEvaluationsPage() {
   useEffect(() => {
     loadHistory();
   }, []);
+
+  useEffect(() => {
+    if (submitting) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer;
+    async function check() {
+      try {
+        const { data } = await axiosClient.get("/admin/evaluations/jobs/current", {
+          signal, timeout: 15000,
+        });
+        if (signal.aborted) return;
+        if (!["IDLE", "RUNNING", "FAILED", "COMPLETED"].includes(data?.state)) {
+          throw new Error("Invalid status");
+        }
+        setJob(data);
+        setStatusError("");
+        const previous = sessionStorage.getItem("chaintrackGasRun");
+        if (data.state === "RUNNING") {
+          sessionStorage.setItem("chaintrackGasRun", data.runId);
+          timer = setTimeout(check, 10000);
+          return;
+        }
+        if (previous && previous !== data.runId) {
+          setStatusError("Mất trạng thái lần đo " + previous +
+            ". Kiểm tra lịch sử, ví và log trước khi chạy lại.");
+          return;
+        }
+        if (data.state === "COMPLETED" && previous) {
+          setSelectedRunId(data.runId);
+          setCosts([]);
+          setNotice("Đã lưu kết quả " + data.runId + ".");
+          await loadHistory();
+        }
+        if (!signal.aborted) sessionStorage.removeItem("chaintrackGasRun");
+      } catch {
+        if (signal.aborted) return;
+        setStatusError("Chưa đọc được tiến độ. Đang kiểm tra lại, không gửi thêm giao dịch.");
+        timer = setTimeout(check, 10000);
+      }
+    }
+    check();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [submitting]);
 
   const runs = useMemo(() => {
     const grouped = new Map();
@@ -270,33 +317,20 @@ export default function AdminEvaluationsPage() {
     );
     if (!accepted) return;
 
-    setRunning(true);
+    setSubmitting(true);
     setError("");
     setNotice("");
-
+    setJob(null);
     try {
-      const response = await axiosClient.post(
-        "/admin/evaluations/run",
-        null,
-        { params: { recordCount: count, repetitions: repeat } }
-      );
-
-      const results = response.data ?? [];
-      const runId = results[0]?.runId;
-
-      await loadHistory();
-      setSelectedRunId(runId ?? null);
-      setCosts([]);
-      setNotice(
-        runId
-          ? `Đã hoàn tất lần chạy ${runId}.`
-          : "Đã chạy xong nhưng BE không trả runId."
-      );
+      const { data } = await axiosClient.post("/admin/evaluations/jobs", null, {
+        params: { recordCount: count, repetitions: repeat }, timeout: 20000,
+      });
+      sessionStorage.setItem("chaintrackGasRun", data.runId);
+      setJob(data);
     } catch (err) {
-      await loadHistory();
-      setError(errorMessage(err) + " Giao dịch có thể đã được gửi. Kiểm tra lịch sử và ví trước khi chạy lại.");
+      setError(errorMessage(err) + " Kiểm tra trạng thái, lịch sử và ví trước khi chạy lại.");
     } finally {
-      setRunning(false);
+      setSubmitting(false);
     }
   }
 
@@ -429,8 +463,26 @@ export default function AdminEvaluationsPage() {
             disabled={running || proofRunning}
             className="mt-5 rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-300 disabled:opacity-50"
           >
-            {running ? "Đang chạy, vui lòng chờ..." : "Đo gas blockchain"}
+            {submitting ? "Đang gửi yêu cầu…" : job?.state === "RUNNING" ? "Đang đo gas…" :
+              running ? "Đang kiểm tra…" : "Đo gas blockchain"}
           </button>
+          <div role="status" className="mt-3 break-words text-sm text-slate-300">
+            {statusError && <p className="text-amber-300">{statusError}</p>}
+            {statusError && job && job.state !== "RUNNING" && statusError.startsWith("Mất trạng thái") && (
+              <button type="button" className="underline" onClick={() => {
+                sessionStorage.removeItem("chaintrackGasRun");
+                setStatusError("");
+              }}>Đã kiểm tra lịch sử và ví</button>
+            )}
+            {job?.state === "RUNNING" && (
+              <p>{job.recordCount} bản ghi · Đã đo {job.completed}/{job.repetitions} lượt
+                · {job.runId}. Giữ trang mở khi dùng Render Free.</p>
+            )}
+            {job?.state === "FAILED" && (
+              <p className="text-amber-300">Lần đo {job.runId} gặp lỗi sau {job.completed}/{job.repetitions} lượt.
+                Kiểm tra ví và log trước khi chạy lại.</p>
+            )}
+          </div>
         </section>
 
         <section className="rounded-2xl border border-slate-800 bg-[#111827] p-5">

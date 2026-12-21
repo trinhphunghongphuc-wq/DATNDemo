@@ -8,6 +8,12 @@ import com.dto.evaluation.BatchStageEvaluationResponse;
 
 public interface EvaluationService {
 
+    record GasJob(String runId, String state, int recordCount, int repetitions, int completed) {}
+
+    GasJob startGasJob(int recordCount, int repetitions);
+
+    GasJob currentGasJob();
+
     List<EvaluationResult> runComparison(
             int recordCount,
             int repetitions

@@ -63,27 +63,77 @@ public class EvaluationServiceImpl implements EvaluationService {
 
     private final AtomicBoolean evaluationRunning = new AtomicBoolean();
 
+    private static final org.slf4j.Logger LOG =
+            org.slf4j.LoggerFactory.getLogger(EvaluationServiceImpl.class);
+    private final java.util.concurrent.ExecutorService worker =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "gas-benchmark"));
+    private volatile GasJob current = new GasJob(null, "IDLE", 0, 0, 0);
+
+    @jakarta.annotation.PreDestroy
+    public void stopWorker() {
+        worker.shutdown();
+    }
+
     @Override
-    public List<EvaluationResult> runComparison(int recordCount, int repetitions) {
+    public GasJob currentGasJob() {
+        return current;
+    }
+
+    // Hai API dùng chung khóa vì mọi giao dịch đều dùng cùng ví.
+    private GasJob reserve(int count, int repeat) {
+        validateRecordCount(count);
+        validateRepetitions(repeat);
         if (!evaluationRunning.compareAndSet(false, true)) {
-            throw new IllegalArgumentException("Đang đo gas trên máy chủ này. Không chạy chồng hai lượt.");
+            throw new IllegalStateException("Đã có lượt đo gas đang chạy.");
         }
+        current = new GasJob(UUID.randomUUID().toString(), "RUNNING", count, repeat, 0);
+        return current;
+    }
+
+    @Override
+    public GasJob startGasJob(int count, int repeat) {
+        GasJob job = reserve(count, repeat);
         try {
-            return runExclusive(recordCount, repetitions);
+            worker.execute(() -> {
+                try {
+                    executeJob(job);
+                } catch (RuntimeException ex) {
+                    LOG.error("benchmark run={} failed", job.runId(), ex);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ex) {
+            current = new GasJob(job.runId(), "FAILED", count, repeat, 0);
+            evaluationRunning.set(false);
+            throw new IllegalStateException("Máy chủ đang dừng, chưa gửi giao dịch.");
+        }
+        return job;
+    }
+
+    private List<EvaluationResult> executeJob(GasJob job) {
+        boolean saved = false;
+        try {
+            var results = runExclusive(job.recordCount(), job.repetitions(), job.runId());
+            saved = true;
+            return results;
         } finally {
+            current = new GasJob(job.runId(), saved ? "COMPLETED" : "FAILED",
+                    job.recordCount(), job.repetitions(), current.completed());
             evaluationRunning.set(false);
         }
     }
 
-    private List<EvaluationResult> runExclusive(
-            int recordCount,
-            int repetitions
-    ) {
-        validateRecordCount(recordCount);
-        validateRepetitions(repetitions);
+    @Override
+    public List<EvaluationResult> runComparison(int recordCount, int repetitions) {
+        GasJob job;
+        try {
+            job = reserve(recordCount, repetitions);
+        } catch (IllegalStateException ex) {
+            throw new IllegalArgumentException(ex.getMessage(), ex);
+        }
+        return executeJob(job);
+    }
 
-        String runId = UUID.randomUUID().toString();
-
+    private List<EvaluationResult> runExclusive(int recordCount, int repetitions, String runId) {
         // Cùng dữ liệu và salt cho cả ba mô hình trong một run.
         List<String> rawRecords = generateSampleRecords(recordCount);
         List<String> salts = generateSalts(recordCount);
@@ -141,6 +191,8 @@ public class EvaluationServiceImpl implements EvaluationService {
                 allSamples.add(hashResult);
                 allSamples.add(merkleResult);
                 allSamples.add(fullResult);
+                current = new GasJob(runId, "RUNNING", recordCount, repetitions, sampleIndex);
+                LOG.info("benchmark run={} completed={}/{}", runId, sampleIndex, repetitions);
             }
 
             EvaluationResult fullAverage = averageMeasurements(
