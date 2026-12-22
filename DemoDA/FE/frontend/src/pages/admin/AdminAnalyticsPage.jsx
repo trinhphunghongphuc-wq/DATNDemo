@@ -55,37 +55,37 @@ function Lines({ rows, names, selected, onSelect, unit, log }) {
   </>;
 }
 
-function Costs({ run }) {
-  const [prices, setPrices] = useState(["2", "0.05", "3000"]);
-  const [l1, l2, eth] = prices.map(Number);
-  const valid = prices.every(s => s !== "" && Number.isFinite(+s) && +s >= 0)
-    && Number.isFinite(Math.max(...run.values) * Math.max(l1, l2) * eth);
-  return <section className={card}>
-    <h2 className="font-semibold">Chi phí giả định · {run.n} bản ghi</h2>
-    <p className={muted}>USD mỗi nhóm theo đơn giá nhập tay. L2 chỉ tính thực thi, chưa gồm phí đăng dữ liệu lên L1.</p>
-    <div className="my-5 grid gap-3 sm:grid-cols-3">
-      {["Giá gas L1 (Gwei)", "Giá gas L2 (Gwei)", "Giá ETH (USD)"].map((label, i) =>
-        <label className="text-xs text-slate-300" key={label}>{label}
-          <input className={input + " mt-2 w-full"} type="number" step="any" min="0" value={prices[i]}
-            onChange={e => setPrices(prices.map((p, j) => i === j ? e.target.value : p))} />
-        </label>)}
-    </div>
-    {!valid ? <p role="alert">Nhập đủ ba đơn giá không âm.</p> :
-      <div className="grid gap-6 lg:grid-cols-2">
-        {[l1, l2].map((price, i) => {
-          const costs = run.values.map(gas => gas * price * eth / 1e9);
-          const max = Math.max(...costs);
-          return <div key={i}>
-            <h3 className="text-sm font-semibold">{i ? "L2 · Thực thi" : "L1"} <span className="font-normal text-slate-400">/ thang riêng 0 – {usd(max)}</span></h3>
-            {costs.map((cost, j) => <div key={j} className="mt-3 text-sm">
-              <div className="flex flex-wrap justify-between gap-1"><span>{labels[j]}</span><strong className="tabular-nums">{usd(cost)}</strong></div>
-              <div className="mt-1.5 h-2 rounded bg-slate-800"><div className="h-full rounded" style={{ background: colors[j], width: (max ? cost / max * 100 : 0) + "%" }} /></div>
-            </div>)}
-          </div>;
-        })}
-      </div>}
-  </section>;
-}
+// function Costs({ run }) {
+//   const [prices, setPrices] = useState(["2", "0.05", "3000"]);
+//   const [l1, l2, eth] = prices.map(Number);
+//   const valid = prices.every(s => s !== "" && Number.isFinite(+s) && +s >= 0)
+//     && Number.isFinite(Math.max(...run.values) * Math.max(l1, l2) * eth);
+//   return <section className={card}>
+//     <h2 className="font-semibold">Chi phí giả định · {run.n} bản ghi</h2>
+//     <p className={muted}>USD mỗi nhóm theo đơn giá nhập tay. L2 chỉ tính thực thi, chưa gồm phí đăng dữ liệu lên L1.</p>
+//     <div className="my-5 grid gap-3 sm:grid-cols-3">
+//       {["Giá gas L1 (Gwei)", "Giá gas L2 (Gwei)", "Giá ETH (USD)"].map((label, i) =>
+//         <label className="text-xs text-slate-300" key={label}>{label}
+//           <input className={input + " mt-2 w-full"} type="number" step="any" min="0" value={prices[i]}
+//             onChange={e => setPrices(prices.map((p, j) => i === j ? e.target.value : p))} />
+//         </label>)}
+//     </div>
+//     {!valid ? <p role="alert">Nhập đủ ba đơn giá không âm.</p> :
+//       <div className="grid gap-6 lg:grid-cols-2">
+//         {[l1, l2].map((price, i) => {
+//           const costs = run.values.map(gas => gas * price * eth / 1e9);
+//           const max = Math.max(...costs);
+//           return <div key={i}>
+//             <h3 className="text-sm font-semibold">{i ? "L2 · Thực thi" : "L1"} <span className="font-normal text-slate-400">/ thang riêng 0 – {usd(max)}</span></h3>
+//             {costs.map((cost, j) => <div key={j} className="mt-3 text-sm">
+//               <div className="flex flex-wrap justify-between gap-1"><span>{labels[j]}</span><strong className="tabular-nums">{usd(cost)}</strong></div>
+//               <div className="mt-1.5 h-2 rounded bg-slate-800"><div className="h-full rounded" style={{ background: colors[j], width: (max ? cost / max * 100 : 0) + "%" }} /></div>
+//             </div>)}
+//           </div>;
+//         })}
+//       </div>}
+//   </section>;
+// }
 
 function GasPanel({ runs }) {
   const [reps, setReps] = useState(10);
@@ -124,7 +124,7 @@ function GasPanel({ runs }) {
         {" "}So với Hash mỗi record, Merkle {root <= hash ? "giảm" : "tăng"} <b className="text-teal-300">{number(Math.abs(1-root/hash)*100, 2)}%</b> gas.</p>
       <p className="mt-2 break-all font-mono text-xs text-slate-400">Run ID · {run.runId}</p>
     </section>
-    <Costs run={run} />
+    {/* <Costs run={run} /> */}
   </>;
 }
 
