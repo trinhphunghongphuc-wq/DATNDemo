@@ -5,6 +5,7 @@ import {
   Database,
   Users,
   BarChart3,
+  TrendingUp,
   ClipboardList,
   Truck,
   Store,
@@ -26,6 +27,7 @@ const menusByRole = {
     { label: "Người dùng", to: "/admin/users", icon: Users },
     { label: "Nhật ký hoạt động", to: "/admin/audit-logs", icon: ClipboardList },
     { label: "Đánh giá chi phí", to: "/admin/evaluations", icon: BarChart3 },
+    { label: "Phân tích trực quan", to: "/admin/analytics", icon: TrendingUp },
   ],
 
   PRODUCER: [

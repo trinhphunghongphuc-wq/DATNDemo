@@ -30,6 +30,7 @@ import AdminBatchesPage from "../pages/admin/AdminBatchesPage";
 import AdminRecordsPage from "../pages/admin/AdminRecordsPage";
 import AdminUsersPage from "../pages/admin/AdminUsersPage";
 import AdminEvaluationsPage from "../pages/admin/AdminEvaluationsPage";
+import AdminAnalyticsPage from "../pages/admin/AdminAnalyticsPage";
 import AdminAuditLogsPage from "../pages/admin/AdminAuditLogsPage";
 
 import RetailerBatchesPage from "../pages/retailer/RetailerBatchesPage";
@@ -175,6 +176,7 @@ export default function AppRoutes() {
             path="/admin/evaluations"
             element={<AdminEvaluationsPage />}
           />
+          <Route path="/admin/analytics" element={<AdminAnalyticsPage />} />
           <Route
             path="/admin/audit-logs"
             element={<AdminAuditLogsPage />}

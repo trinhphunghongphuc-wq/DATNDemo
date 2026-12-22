@@ -1,0 +1,41 @@
+/* Chỉ áp dụng khi trang phân tích đang mở trong DashboardLayout. */
+@media (max-width: 767px) {
+  .flex:has(> aside + div > main > .ct-analytics) {
+    flex-direction: column;
+  }
+  aside:has(+ div > main > .ct-analytics) {
+    width: 100%;
+    min-height: 0;
+    flex-direction: row;
+    overflow-x: auto;
+    align-items: center;
+    white-space: nowrap;
+  }
+  aside:has(+ div > main > .ct-analytics) > div {
+    display: flex;
+    align-items: center;
+    padding: 8px;
+    border: 0;
+  }
+  aside:has(+ div > main > .ct-analytics) > div > p,
+  aside:has(+ div > main > .ct-analytics) > div:first-child {
+    display: none;
+  }
+  aside:has(+ div > main > .ct-analytics) nav {
+    display: flex;
+    align-items: center;
+  }
+  aside:has(+ div > main > .ct-analytics) :is(a, button) {
+    margin: 0;
+  }
+  main:has(> .ct-analytics) {
+    padding: 12px;
+  }
+  main:has(> .ct-analytics) + footer {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 12px;
+    gap: 8px;
+    font-size: 12px;
+  }
+}

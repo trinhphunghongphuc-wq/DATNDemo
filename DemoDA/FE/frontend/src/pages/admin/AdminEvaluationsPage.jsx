@@ -106,6 +106,12 @@ function ProofBenchmarkPanel({ busy, onBusy }) {
         return;
       }
       setResult(data);
+      // Giữ bản tổng hợp cho trang biểu đồ, kể cả khi chuyển trang trong cùng tab.
+      try {
+        sessionStorage.setItem("chaintrack:proof:" + localStorage.getItem("username"), proofCsv(data, false));
+      } catch {
+        // Trình duyệt có thể chặn lưu trữ. Người dùng vẫn tải được CSV.
+      }
     } catch (err) {
       setError(err.response?.data?.message || "Không đo được Merkle Proof. Kiểm tra kết nối và phiên bản backend.");
     } finally {
